@@ -24,6 +24,7 @@ import {tabDropBefore} from '../tabDropSide';
 import {actionHelp} from '../actionHelp';
 import {ACTION_BUTTON} from '../buttonKeys';
 import {cardClickEventActs} from '../cardClick';
+import {windowRenderKey} from "../renderKeys";
 
 export class Window extends React.Component<IWindow, IWindowState> {
 	static contextType = ManagerContext;
@@ -74,6 +75,28 @@ export class Window extends React.Component<IWindow, IWindowState> {
 	// never hidden (../selectedShown.ts), so it keeps its window on screen.
 	private hidesAll() : boolean {
 		return hidesWholeWindow(this.props.tabs.map((tab) => tab.id), this.props.hiddenTabs, this.props.filterTabs, this.props.selection);
+	}
+
+	// The refresh hands every card new props with the same content (and the
+	// selection and the hidden tabs are Sets changed in place): the card renders
+	// when what it draws changed (../renderKeys.ts), when its state did, or when
+	// componentDidUpdate has something to do (below). A card renders again when
+	// a drag ends (refreshTabs, forceUpdate).
+	private shownKey = "";
+	private shownQuery : unknown = undefined;
+	private shownAge = "";
+	shouldComponentUpdate(next : IWindow, nextState : IWindowState) : boolean {
+		const state = this.state;
+		if (nextState !== state && (nextState.color !== state.color || nextState.name !== state.name || nextState.auto_name !== state.auto_name
+			|| nextState.tabsKey !== state.tabsKey || nextState.hidden !== state.hidden || nextState.dropTarget !== state.dropTarget)) return true;
+		if (next.query !== this.shownQuery) return true;
+		if (windowRenderKey(next) !== this.shownKey) return true;
+		// the "5 minutes ago" at the card's end moves with the clock
+		if ((next.lastActive ? timeAgo(next.lastActive) : "") !== this.shownAge) return true;
+		// what componentDidUpdate does: the window's visibility, the auto title, a name or color
+		if (hidesWholeWindow(next.tabs.map((tab) => tab.id), next.hiddenTabs, next.filterTabs, next.selection) !== state.hidden) return true;
+		if (this.signature(next.tabs) !== this.tabsSignature) return true;
+		return next.name !== this.props.name || next.color !== this.props.color;
 	}
 
 	async componentDidUpdate(prevProps : IWindow) {
@@ -142,6 +165,9 @@ export class Window extends React.Component<IWindow, IWindowState> {
 	}
 
 	render() {
+		this.shownKey = windowRenderKey(this.props);
+		this.shownQuery = this.props.query;
+		this.shownAge = this.props.lastActive ? timeAgo(this.props.lastActive) : "";
 		if (this.state.hidden) return null;
 
 		let color = this.state.color || "default";

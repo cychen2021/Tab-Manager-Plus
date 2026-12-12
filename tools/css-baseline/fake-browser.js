@@ -44,6 +44,11 @@ const all = [
 	tab(W3, "Browser extension - Wikipedia", "https://en.wikipedia.org/wiki/Browser_extension", F("wikipedia.org"), { discarded: true }),
 	tab(W3, "Ask HN: How many tabs do you keep open?", "https://news.ycombinator.com/item?id=41234567", F("news.ycombinator.com")),
 ];
+// refresh-bench.mjs: more tabs in "Work" (globalThis.__fakeMany), spread over some sites
+for (let i = 0; i < (globalThis.__fakeMany || 0); i++) {
+	const d = ["github.com", "notion.so", "figma.com", "npmjs.com", "wikipedia.org"][i % 5];
+	all.push(tab(W1, "Extra tab " + i + " - " + d, "https://" + d + "/page/" + i, F(d)));
+}
 for (const w of [W1, W2, W3]) all.filter((t) => t.windowId === w).forEach((t, i) => (t.index = i));
 // a state's own titles, set before load (shoot.mjs `titles`: tab id -> title)
 for (const t of all) if (globalThis.__fakeTitles && globalThis.__fakeTitles[t.id] != null) t.title = globalThis.__fakeTitles[t.id];
@@ -68,7 +73,8 @@ for (const [k, v] of Object.entries({ availLeft: 0, availTop: 0, availWidth: 192
 // the window and its tabs say so
 const priv = (id) => (globalThis.__fakeIncognito || []).includes(id);
 const asPrivate = (t) => (priv(t.windowId) ? { ...t, incognito: true } : t);
-const withTabs = (w) => ({ ...w, incognito: priv(w.id), tabs: all.filter((t) => t.windowId === w.id).map(asPrivate) });
+// (with globalThis.__fakeMany every read gives new tab objects, as the browser does)
+const withTabs = (w) => ({ ...w, incognito: priv(w.id), tabs: all.filter((t) => t.windowId === w.id).map(asPrivate).map((t) => (globalThis.__fakeMany ? { ...t, mutedInfo: { ...t.mutedInfo } } : t)) });
 
 // One frozen clock. It is an absolute constant, not `Date.now()` at load time,
 // so every "x ago" label — including the <time> elements changelog.js fills in
@@ -140,7 +146,13 @@ const store = {
 Object.assign(store, globalThis.__fakeSeed || {});
 
 const listeners = new Set();
-const event = () => ({ addListener() {}, removeListener() {}, hasListener: () => false });
+// the browser's events: a bench can fire them (globalThis.__fakeEmit('tabs.onCreated'))
+const emitters = {};
+const event = (name) => {
+	const set = (emitters[name || ""] = emitters[name || ""] || new Set());
+	return { addListener: (l) => set.add(l), removeListener: (l) => set.delete(l), hasListener: (l) => set.has(l) };
+};
+globalThis.__fakeEmit = (name, ...args) => { for (const l of [...(emitters[name] || [])]) l(...args); };
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 export const storage = {
@@ -181,7 +193,7 @@ export const tabs = {
 	},
 	async update() {}, async remove() {}, async move() {}, async discard() {}, async create() {}, async captureTab() { return ""; },
 	async getZoom(id) { return zoom[id] || 1; },
-	onCreated: event(), onUpdated: event(), onRemoved: event(), onMoved: event(), onActivated: event(),
+	onCreated: event('tabs.onCreated'), onUpdated: event('tabs.onUpdated'), onRemoved: event('tabs.onRemoved'), onMoved: event('tabs.onMoved'), onActivated: event('tabs.onActivated'),
 	onAttached: event(), onDetached: event(), onReplaced: event(),
 };
 
@@ -210,7 +222,12 @@ async function fakeWorker(msg) {
 	let index = msg.index;
 	if (index !== undefined) index -= all.filter((t) => droppedIds.includes(t.id) && t.windowId === msg.window_id && t.index < msg.index).length;
 	for (const id of droppedIds) { const i = all.findIndex((t) => t.id === id); if (i >= 0) all.splice(i, 1); }
-	for (const w of [W1, W2, W3]) all.filter((t) => t.windowId === w).forEach((t, i) => (t.index = i));
+	// refresh-bench.mjs: more tabs in "Work" (globalThis.__fakeMany), spread over some sites
+for (let i = 0; i < (globalThis.__fakeMany || 0); i++) {
+	const d = ["github.com", "notion.so", "figma.com", "npmjs.com", "wikipedia.org"][i % 5];
+	all.push(tab(W1, "Extra tab " + i + " - " + d, "https://" + d + "/page/" + i, F(d)));
+}
+for (const w of [W1, W2, W3]) all.filter((t) => t.windowId === w).forEach((t, i) => (t.index = i));
 	droppedIds = await openTabsAt(fakeCreate, msg.window_id, index, msg.saved_tabs || [], false);
 	return droppedIds.length;
 }
