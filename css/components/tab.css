@@ -434,7 +434,7 @@
 /* The group's header: the toggle (a filled circle with an arrow when the group
    is collapsed, a ring when it is open, both in the group's color), the name,
    and small icon buttons after it: rename, change the color, add the selected
-   tabs, ungroup. */
+   tabs, ungroup, delete (closes the tabs). */
 .tab-group-header {
 	display: flex;
 	align-items: center;

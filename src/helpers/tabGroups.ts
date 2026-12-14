@@ -63,7 +63,8 @@ export function tabGroupsApi() : GroupsApi | undefined {
 
 interface TabsApi {
 	group(info : { tabIds : number[], groupId? : number }) : Promise<number>,
-	ungroup(tabIds : number[]) : Promise<void>
+	ungroup(tabIds : number[]) : Promise<void>,
+	remove(tabIds : number[]) : Promise<void>
 }
 interface Extension {
 	tabGroups? : GroupsApi,
@@ -88,6 +89,10 @@ export async function updateTabGroup(id : number, props : { title? : string, col
 // Takes the tabs out of their groups (the tabs stay)
 export async function ungroupTabs(tabIds : number[]) : Promise<void> {
 	if (tabIds.length) await extension()?.tabs?.ungroup?.(tabIds);
+}
+// Deletes a group as the browser's own "Delete group" does: its tabs close
+export async function deleteGroupTabs(tabIds : number[]) : Promise<void> {
+	if (tabIds.length) await extension()?.tabs?.remove?.(tabIds);
 }
 // The tabs into the group `groupId`, or into a new group without one (the
 // tabs must be in one window); resolves with the group's id

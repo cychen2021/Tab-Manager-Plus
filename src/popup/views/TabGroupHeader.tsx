@@ -1,7 +1,7 @@
 "use strict";
 
 import * as React from "react";
-import {groupColor, groupLabel, nextColor, updateTabGroup, ungroupTabs, groupTabs} from "@helpers/tabGroups";
+import {groupColor, groupLabel, nextColor, updateTabGroup, ungroupTabs, deleteGroupTabs, groupTabs} from "@helpers/tabGroups";
 import type {TabGroupInfo} from "@helpers/tabGroups";
 import {maybePluralize} from "@helpers/utils";
 import {ManagerContext, ITabManagerActions} from "../context";
@@ -67,6 +67,10 @@ export class TabGroupHeader extends React.Component<ITabGroupHeader, { editing :
 	ungroup = (e : React.SyntheticEvent) => {
 		this.stop(e);
 		this.run("ungroup the tabs", ungroupTabs(this.props.tabIds));
+	}
+	remove = (e : React.SyntheticEvent) => {
+		this.stop(e);
+		this.run("delete the group", deleteGroupTabs(this.props.tabIds));
 	}
 
 	render() {
@@ -186,6 +190,18 @@ export class TabGroupHeader extends React.Component<ITabGroupHeader, { editing :
 					>
 						<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
 							<path d="M3 3 L9 9 M9 3 L3 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+						</svg>
+					</span>
+					<span
+						className="group-button"
+						role="button"
+						{...ACTION_BUTTON}
+						aria-label="Delete the group"
+						{...actionHelp("Delete group\nCloses its " + maybePluralize(tabIds.length, "tab") + ", as the browser's own Delete group does")}
+						onClick={this.remove}
+					>
+						<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+							<path d="M1.8 3.2 H10.2 M4.6 3.2 V2 H7.4 V3.2 M3 3.2 L3.6 10.4 H8.4 L9 3.2 M5 5 V8.6 M7 5 V8.6" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
 						</svg>
 					</span>
 				</span>
