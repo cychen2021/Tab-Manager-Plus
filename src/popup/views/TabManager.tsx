@@ -1,3 +1,8 @@
+import {groupEvents, loadTabGroups, groupsSupported, afterDrop, ungroupTabs, groupTabs, updateTabGroup} from "@helpers/tabGroups";
+import type {TabGroupInfo} from "@helpers/tabGroups";
+
+// storage.session: the tab groups collapsed in the list (group ids last as long as the browser runs)
+const COLLAPSED_GROUPS = "collapsedTabGroups";
 import {getLocalStorage, setLocalStorage, getLocalStorageMap} from "@helpers/storage";
 import {LiveStorage, LiveMark, idMap, idList} from "../liveStorage";
 import {LIVE_KEYS, LiveKey} from "../boot";
@@ -293,6 +298,8 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			sortOrder: s.sortOrder,
 			sortReverse: s.sortReverse,
 			separateMinimized: s.separateMinimized,
+			syncGroupCollapse: s.syncGroupCollapse,
+			collapsedGroups: new Set(),
 			badge: badge,
 			badgeCount: s.badgeCount,
 			hideWindows: hideWindows,
@@ -300,6 +307,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			supportLinks: supportLinks,
 			lastOpenWindow: -1,
 			windows: [],
+			tabGroups: new Map(),
 			lastActive: idMap<number>(this.live.get(S.windowLastActive)),
 			windowNames: idMap<string>(this.live.get(S.windowNames)),
 			windowColors: idMap<string>(this.live.get(S.windowColors)),
@@ -335,7 +343,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			dirty: false
 		};
 
-		if (boot) Object.assign(this.state, this.windowState(this.sorted(boot.windows, s)));
+		if (boot) Object.assign(this.state, this.windowState(this.sorted(boot.windows, s)), {tabGroups: boot.tabGroups});
 
 		this.rootRef = React.createRef();
 		this.windowContainerRef = React.createRef();
@@ -349,6 +357,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			drag: (e, id) => this.drag(e, id),
 			drop: (id, before, dragged) => { this.drop(id, before, dragged); },
 			dropWindow: (windowId, dragged) => { this.dropWindow(windowId, dragged); },
+			toggleGroupCollapsed: (group) => this.toggleGroupCollapsed(group),
 			dragFavicon: (icon) => this.dragFavicon(icon),
 			dragEnd: () => { this.draggingSaved = null; this.draggingOpen = null; },
 			dragSession: (id) => { this.draggingSession = id; if (id) { this.draggingOpen = null; this.refusal = null; this.dropped = false; } },
@@ -422,6 +431,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 		browser.tabs.onDetached.removeListener(this.runUpdate);
 		browser.tabs.onAttached.removeListener(this.runUpdate);
 		browser.tabs.onActivated.removeListener(this.runSlowUpdate);
+		for (const ev of groupEvents()) ev.removeListener(this.runSlowUpdate);
 
 		browser.windows.onFocusChanged.removeListener(this.runUpdate);
 		this.boundsEvent()?.removeListener(this.onBoundsChanged);
@@ -470,7 +480,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			openInOwnTab: st.openInOwnTab, compact: st.compact, theme: st.theme, sessionsFeature: st.sessionsFeature,
 			hideWindows: st.hideWindows, supportLinks: st.supportLinks, "filter-tabs": st.filterTabs,
 			tabCard: st.tabCard, windowCard: st.windowCard, hideOwnWindow: st.hideOwnWindow, openInOwnWindow: st.openInOwnWindow,
-			sortOrder: st.sortOrder, sortReverse: st.sortReverse, separateMinimized: st.separateMinimized
+			sortOrder: st.sortOrder, sortReverse: st.sortReverse, separateMinimized: st.separateMinimized, syncGroupCollapse: st.syncGroupCollapse
 		};
 	}
 
@@ -501,6 +511,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			sortOrder: s.sortOrder,
 			sortReverse: s.sortReverse,
 			separateMinimized: s.separateMinimized,
+			syncGroupCollapse: s.syncGroupCollapse,
 			badge: s.badge,
 			badgeCount: s.badgeCount,
 			hideWindows: s.hideWindows,
@@ -679,6 +690,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 		}
 		// "Separate minimized windows" off: they are listed with the others,
 		// each in its place in the window order, and the divider goes
+		const collapsedNow = this.collapsedNow();
 		const separate = this.state.separateMinimized;
 		if (!separate) haveMin = false;
 
@@ -751,6 +763,8 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 								key={"window" + window.id}
 								window={window}
 								tabs={window.tabs}
+								tabGroups={this.state.tabGroups}
+								collapsedGroups={collapsedNow}
 								incognito={window.incognito}
 								layout={this.state.layout}
 								selection={this.state.selection}
@@ -791,6 +805,8 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 								key={"window" + window.id}
 								window={window}
 								tabs={window.tabs}
+								tabGroups={this.state.tabGroups}
+								collapsedGroups={collapsedNow}
 								incognito={window.incognito}
 								layout={this.state.layout}
 								selection={this.state.selection}
@@ -862,6 +878,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 						sortOrder={this.state.sortOrder}
 						sortReverse={this.state.sortReverse}
 						separateMinimized={this.state.separateMinimized}
+						syncGroupCollapse={this.state.syncGroupCollapse}
 						sessionsFeature={this.state.sessionsFeature}
 						supportLinks={this.state.supportLinks}
 						sessions={sessions}
@@ -1142,6 +1159,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 			this.update();
 		}
 		this.unwatchLive = this.live.watch(this.onLive);
+		void this.loadCollapsedGroups();
 		this.syncMasonry();
 		this.armFreshTimer();
 		// with boot data the settings are already in place (and cached)
@@ -1172,6 +1190,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 		browser.tabs.onDetached.addListener(this.runUpdate);
 		browser.tabs.onAttached.addListener(this.runUpdate);
 		browser.tabs.onActivated.addListener(this.runSlowUpdate);
+		for (const ev of groupEvents()) ev.addListener(this.runSlowUpdate);
 
 		browser.windows.onFocusChanged.addListener(this.runUpdate);
 		// Chrome tells when a window was moved or resized (Firefox has no such event)
@@ -2001,8 +2020,11 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 	update = async () => {
 		// the order (windowAge) and when each window was last active are the
 		// worker's records, followed in `live`: only the windows are asked for
-		const windows = await browser.windows.getAll({ populate: true });
-		const patch = this.windowState(this.sorted(windows, this.state));
+		const [windows, tabGroups] = await Promise.all([
+			browser.windows.getAll({ populate: true }),
+			loadTabGroups()
+		]);
+		const patch = {...this.windowState(this.sorted(windows, this.state)), tabGroups};
 		for (let id of this.state.selection.keys()) {
 			// saved tabs are never in tabsbyid (sessionSync drops the ones that are gone)
 			if (!isSavedTabKey(id) && !this.state.tabsbyid.has(id)) {
@@ -2183,7 +2205,8 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 				windowsInfo: info,
 				name: "",
 				incognito: group.incognito,
-				firefox: IS_FIREFOX
+				firefox: IS_FIREFOX,
+				groups: this.state.tabGroups
 			});
 			// nothing Firefox can restore in it
 			if (session.tabs.length === 0) continue;
@@ -2663,6 +2686,7 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 	// but not a selected one: it is on screen (../selectedShown.ts) and the
 	// arrows go on from it.
 	private offArrowPath(id : number) : boolean {
+		if (this.inCollapsedGroup(id)) return true;
 		return isHiddenTab(id, this.state.hiddenTabs, true, this.state.selection);
 	}
 	// the tabs the arrows visit, window by window in screen order (a window the
@@ -3147,6 +3171,8 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 				for (const t of kinds.go) if (ids.has(t.id)) moved.add(t.id);
 			}
 		}
+		// a tab dropped between two tabs of a group joins it, any other leaves its group
+		if (index !== undefined && moved.size > 0) await this.regroupAfterDrop(windowId, moved);
 		if (moved.size < kinds.go.length) left.push({ reason: "move-refused", n: kinds.go.length - moved.size });
 		// a moved tab the search does not match stays selected, and so on
 		// screen (../searchPicks.ts movedLeaving); it is the user's now
@@ -3154,6 +3180,53 @@ export class TabManager extends React.Component<ITabManager, ITabManagerState> {
 		for (const id of moved) if (this.state.hiddenTabs.has(id)) this.searchPicks.touch(id);
 		this.leftOut("moved", "tab", asked, moved.size, left);
 		this.update();
+	}
+	// The window's tabs as they are now: the tabs that were dropped join the group
+	// they landed in the middle of (../../helpers/tabGroups.ts afterDrop) or
+	// come out of the one they were in. Does nothing where there are no groups.
+	// The tab groups the list shows collapsed: the browser's own collapsed ones
+	// with the sync setting, else the ones collapsed in the list
+	private collapsedNow() : Set<number> {
+		if (this.state.syncGroupCollapse) return new Set([...this.state.tabGroups.values()].filter((g) => g.collapsed).map((g) => g.id));
+		return this.state.collapsedGroups;
+	}
+	// A click on a group's header: with the sync setting the browser's group is
+	// collapsed or expanded (its event brings the change back here); without,
+	// only the list's own record changes, and the browser's strip is left alone.
+	private inCollapsedGroup(id : number) : boolean {
+		const tab = this.state.tabsbyid.get(id) as { groupId? : number } | undefined;
+		return !!tab && tab.groupId !== undefined && this.collapsedNow().has(tab.groupId);
+	}
+	private toggleGroupCollapsed(group : TabGroupInfo) {
+		if (this.state.syncGroupCollapse) {
+			updateTabGroup(group.id, {collapsed: !group.collapsed}).catch((err) => console.error("could not collapse the group", err));
+			return;
+		}
+		const next = new Set(this.state.collapsedGroups);
+		if (!next.delete(group.id)) next.add(group.id);
+		this.setState({collapsedGroups: next});
+		Promise.resolve(browser.storage.session?.set({[COLLAPSED_GROUPS]: [...next]})).catch((err) => console.error("could not keep the collapsed groups", err));
+	}
+	private async loadCollapsedGroups() {
+		try {
+			const stored = await browser.storage.session?.get(COLLAPSED_GROUPS);
+			const ids = stored?.[COLLAPSED_GROUPS];
+			if (Array.isArray(ids)) this.setState({collapsedGroups: new Set(ids.filter((id) : id is number => typeof id === "number"))});
+		} catch (err) {
+			console.error("could not read the collapsed groups", err);
+		}
+	}
+	private async regroupAfterDrop(windowId : number, moved : ReadonlySet<number>) {
+		if (!groupsSupported()) return;
+		try {
+			const there = await browser.tabs.query({ windowId });
+			const order = there.sort((a, b) => a.index - b.index).map((t) => ({ id: t.id!, groupId: (t as { groupId? : number }).groupId }));
+			const {join, leave} = afterDrop(order, moved);
+			await ungroupTabs(leave);
+			for (const [groupId, ids] of join) await groupTabs(ids, groupId);
+		} catch (e) {
+			console.error("could not regroup the dropped tabs", e);
+		}
 	}
 	// The tabs a drop took are done with: they leave the selection. Selected
 	// tabs it did not take (left out) stay selected.

@@ -4,6 +4,7 @@ import {Theme} from "../helpers/theme";
 import {WindowOrder} from "../helpers/windowOrder";
 import {SearchQuery} from "../popup/search";
 ﻿import * as browser from "webextension-polyfill";
+import type {TabGroupInfo} from "../helpers/tabGroups";
 import { ISavedSession} from "@types";
 import { Window } from "@views";
 import * as React from "react";
@@ -36,12 +37,18 @@ export interface ITabManagerState {
 	sortOrder: WindowOrder,
 	sortReverse: boolean,
 	separateMinimized: boolean,
+	syncGroupCollapse: boolean,
+	// the tab groups collapsed in the list itself (without the sync setting),
+	// by group id; kept in storage.session
+	collapsedGroups: Set<number>,
 	// the header's "Window order" menu is open
 	sortMenuOpen?: boolean,
 	windowTitles: boolean,
 
 	windows: browser.Windows.Window[],
 	lastActive: Map<number, number>,
+	// the browser's tab groups, by group id: read with the windows in update()
+	tabGroups: Map<number, TabGroupInfo>,
 	// the names and colors the user gave open windows, by window id: as
 	// storage has them (popup/liveStorage.ts), replaced, never changed in place
 	windowNames: Map<number, string>,

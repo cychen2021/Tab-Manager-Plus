@@ -371,3 +371,182 @@
 .incognito .tab-pinned, .incognito .tab-highlighted, .incognito .tab-selected, .incognito .tab-audible, .incognito .tab-discarded {
 	color: var(--chip-incognito-text);
 }
+
+/* A tab in one of the browser's tab groups (Chrome, Edge). The tile layouts
+   frame the group's tiles in a box (Window.tsx), the list marks its rows with
+   a bar in the group's color, set by Tab.tsx as --group-color. */
+.tab-group-box {
+	position: relative;
+	/* the header on top, the tiles under it: as wide as the tiles, no wider */
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	max-width: 100%;
+	box-sizing: border-box;
+	/* the same margin as a tile, so a box is as far from the tile or the box
+	   next to it as two tiles are from each other */
+	margin: 0.25rem;
+	border: 2px solid var(--group-color);
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--group-color) 12%, transparent);
+}
+.tab-group-tiles {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	max-width: 100%;
+}
+/* The tile layouts lay the tiles and the group boxes out in flex rows. An item
+   shrinks by default, which squashed a tile when a row filled up (a flat icon
+   between two boxes): they wrap instead. */
+.icon.tab:not(.full), .tab-group-box {
+	flex-shrink: 0;
+}
+.tab-group-box.hidden {
+	display: none;
+}
+.icon.tab.grouped.full > .tab-group {
+	position: absolute;
+	background: var(--group-color);
+	pointer-events: none;
+	z-index: 2;
+	/* outside the row's 3px state edge (active, pinned, selected...), so the
+	   bar is one straight line down the list and the state edge sits right
+	   next to it, the same on every row. -7px: 3px edge + the bar's 4px */
+	left: -7px;
+	/* up and down over the row's own 1px border, so the bars of neighbouring
+	   rows of one group meet in a single line */
+	top: -1px;
+	bottom: -1px;
+	width: 4px;
+	border-radius: 2px;
+}
+/* the run of one group: round only its first and its last end */
+.icon.tab.grouped.full.group-prev > .tab-group {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+.icon.tab.grouped.full.group-next > .tab-group {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+/* The group's header: the toggle (a filled circle with an arrow when the group
+   is collapsed, a ring when it is open, both in the group's color), the name,
+   and small icon buttons after it: rename, change the color, add the selected
+   tabs, ungroup, delete (closes the tabs). */
+.tab-group-header {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0.1rem 0.4rem;
+	font-size: 0.75rem;
+	line-height: 1.1rem;
+	font-weight: bold;
+}
+.tab-group-header.in-box {
+	padding: 0.15rem 0.5rem 0;
+	max-width: 100%;
+}
+.tab-group-header .group-toggle {
+	flex: none;
+	display: inline-flex;
+	width: 16px;
+	height: 16px;
+	color: var(--group-color);
+	cursor: pointer;
+}
+.tab-group-header .group-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.tab-group-header.unnamed .group-name {
+	font-weight: normal;
+	font-style: italic;
+}
+.tab-group-header .group-name-input {
+	flex: 1 1 auto;
+	min-width: 4rem;
+	font: inherit;
+}
+.tab-group-header .group-buttons {
+	flex: none;
+	display: inline-flex;
+	gap: 0.15rem;
+	opacity: 0.6;
+}
+.tab-group-header:hover .group-buttons, .tab-group-header:focus-within .group-buttons {
+	opacity: 1;
+}
+.tab-group-header .group-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.1rem;
+	height: 1.1rem;
+	border-radius: 3px;
+	color: var(--group-color);
+	cursor: pointer;
+}
+.tab-group-header .group-button:hover, .tab-group-header .group-button:focus-visible {
+	background: color-mix(in srgb, var(--group-color) 20%, transparent);
+}
+.tab-group-header .group-count {
+	flex: none;
+	/* a circle as big as the toggle (16px), wider only for two digits */
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 0.25rem;
+	line-height: 1;
+	border-radius: 8px;
+	font-weight: normal;
+	font-size: 0.65rem;
+	background: var(--group-color);
+	color: #fff;
+}
+.tab-group-header .group-browser-collapsed {
+	flex: none;
+	display: inline-flex;
+	color: var(--group-color);
+}
+.tabaction-text {
+	cursor: pointer;
+	padding: 0 0.3rem;
+	border: 1px solid var(--chip-solid-border);
+	border-radius: 3px;
+	font-size: 0.65rem;
+	line-height: 1rem;
+	background: var(--chip-solid-bg);
+}
+.tabaction-text {
+	display: inline-block;
+	margin-right: 0.4rem;
+	font-weight: normal;
+}
+/* the list: the header sits above the group's rows, level with their bar */
+.window.vertical .tab-group-header:not(.in-box) {
+	height: 1.4rem;
+	margin-top: 0.15rem;
+	border-bottom: 1px solid var(--divider);
+}
+/* a group collapsed in the browser's strip: its tabs still show, dimmed */
+.icon.tab.group-collapsed {
+	opacity: 0.55;
+}
+/* a group collapsed in the list: only its header shows */
+.tab-group-box.collapsed > .tab-group-tiles {
+	display: none;
+}
+.compact .tab-group-box {
+	margin: 0.1rem;
+}

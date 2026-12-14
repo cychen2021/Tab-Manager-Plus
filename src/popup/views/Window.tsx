@@ -3,6 +3,8 @@
 import {Tab} from "@views";
 import * as S from "@strings";
 import {LAYOUT, isBlockLayout} from "@helpers/settings";
+import {groupOf, groupColor, groupTabs, groupsSupported, NO_GROUP} from "@helpers/tabGroups";
+import {TabGroupHeader} from "./TabGroupHeader";
 import * as React from "react";
 import {maybePluralize, timeAgo} from "@helpers/utils";
 import * as browser from 'webextension-polyfill';
@@ -146,7 +148,11 @@ export class Window extends React.Component<IWindow, IWindowState> {
 
 		let hideWindow = true;
 		let titleAdded = false;
+		// the tabs the list shows, to tell where a group's run of rows starts and ends
+		const shown = this.props.tabs.filter((t) => tabShow(t.id, this.props.hiddenTabs, this.props.filterTabs, this.props.selection) !== "hidden");
+		const sameGroup = (a? : browser.Tabs.Tab, b? : browser.Tabs.Tab) => !!a && !!b && !!groupOf(a, this.props.tabGroups) && a.groupId === b.groupId;
 		let tabs = this.props.tabs.map((tab) => {
+			const at = shown.indexOf(tab);
 			// a selected tab is never hidden: it fades like any non-match
 			const show = tabShow(tab.id, this.props.hiddenTabs, this.props.filterTabs, this.props.selection);
 			const isHidden : boolean = show === "hidden";
@@ -163,6 +169,10 @@ export class Window extends React.Component<IWindow, IWindowState> {
 				<Tab
 					key={"windowtab_" + this.props.window.id + "_" + tab.id}
 					tabs={this.props.tabs}
+					group={groupOf(tab, this.props.tabGroups)}
+					groupHidden={this.props.collapsedGroups?.has(tab.groupId as number) && !!groupOf(tab, this.props.tabGroups)}
+					groupJoinsPrev={at > 0 && sameGroup(shown[at - 1], tab)}
+					groupJoinsNext={at >= 0 && sameGroup(shown[at + 1], tab)}
 					onDragChange={this.refreshTabs}
 					window={this.props.window}
 					layout={this.props.layout}
@@ -179,6 +189,52 @@ export class Window extends React.Component<IWindow, IWindowState> {
 				/>
 			);
 		});
+		// A group's header names it and holds its buttons (./TabGroupHeader.tsx).
+		// The tile layouts frame the group's tiles, header first, in a box in the
+		// group's color; the list puts the header above the group's rows, which
+		// carry a bar in the color (Tab.tsx, css/components/tab.css)
+		const inBox = this.props.layout !== LAYOUT.list;
+		const selectedHere = this.props.tabs.filter((t) => this.props.selection.has(t.id));
+		{
+			const nodes = tabs;
+			tabs = [];
+			for (let i = 0; i < nodes.length;) {
+				const group = groupOf(this.props.tabs[i], this.props.tabGroups);
+				if (!group) { tabs.push(nodes[i]); i++; continue; }
+				let end = i + 1;
+				while (end < nodes.length && this.props.tabs[end].groupId === group.id) end++;
+				const members = this.props.tabs.slice(i, end);
+				const anyShown = members.some((t) => shown.includes(t));
+				const header = anyShown ? (
+					<TabGroupHeader
+						key={"windowgroupheader_" + this.props.window.id + "_" + group.id}
+						group={group}
+						tabIds={members.map((t) => t.id)}
+						addable={selectedHere.filter((t) => t.groupId !== group.id).map((t) => t.id)}
+						collapsed={!!this.props.collapsedGroups?.has(group.id)}
+						inBox={inBox}
+					/>
+				) : null;
+				if (inBox) {
+					tabs.push(
+						<div
+							key={"windowgroup_" + this.props.window.id + "_" + group.id}
+							className={"tab-group-box" + (anyShown ? "" : " hidden") + (this.props.collapsedGroups?.has(group.id) ? " collapsed" : "")}
+							style={{"--group-color": groupColor(group.color)} as React.CSSProperties}
+						>
+							{header}
+							<div className="tab-group-tiles">
+								{nodes.slice(i, end)}
+							</div>
+						</div>
+					);
+				} else {
+					if (header) tabs.push(header);
+					tabs.push(...nodes.slice(i, end));
+				}
+				i = end;
+			}
+		}
 		if (!hideWindow) {
 			if (!!this.props.lastActive) {
 				tabs.push(
@@ -208,6 +264,16 @@ export class Window extends React.Component<IWindow, IWindowState> {
 								)}
 								onClick={this.save}
 							/>
+						) : false}
+						{selectedHere.length > 0 && selectedHere.some((t) => t.groupId === undefined || t.groupId === NO_GROUP) && groupsSupported() ? (
+							<div
+								className="tabaction-text group-selected"
+								role="button"
+								{...ACTION_BUTTON}
+								aria-label="Group the selected tabs"
+								{...actionHelp("Group the selected tabs\nPuts " + maybePluralize(selectedHere.length, "selected tab") + " of this window in a new tab group")}
+								onClick={this.groupSelected}
+							>Group selected</div>
 						) : false}
 						<div
 							className={"icon tabaction add " + (isBlockLayout(this.props.layout) ? "" : "windowaction")}
@@ -288,6 +354,13 @@ export class Window extends React.Component<IWindow, IWindowState> {
 				if (!tab) {
 					// not a tile (the newliner and the actions bar): flush the tiles first
 					if (tabs[j].key.startsWith("windowtab_")) continue;
+					// a tab group's box or header goes in with the tiles: cut out of
+					// them it would split the wrapper in two (the strip view gives the
+					// part after a box almost no width)
+					if (tabs[j].key.startsWith("windowgroup")) {
+						tiles.push(tabs[j]);
+						continue;
+					}
 					if (tiles.length) {
 						children.push(<div key={"tabs_" + this.props.window.id} className="tabs">{tiles}</div>);
 						tiles = [];
@@ -500,7 +573,8 @@ export class Window extends React.Component<IWindow, IWindowState> {
 			autoName: this.state.auto_name,
 			color: this.state.color,
 			incognito: this.props.window.incognito,
-			firefox: IS_FIREFOX
+			firefox: IS_FIREFOX,
+			groups: this.props.tabGroups
 		});
 		// listed first among the saved windows, written by the manager after
 		// any other change to them (../sessionStore.ts)
@@ -516,6 +590,16 @@ export class Window extends React.Component<IWindow, IWindowState> {
 		setTimeout(() => {
 			this.context.scrollTo("session", session.id);
 		}, 150);
+	}
+	groupSelected = async (e) => {
+		this.stopProp(e);
+		const ids = this.props.tabs.filter((t) => this.props.selection.has(t.id)).map((t) => t.id);
+		try {
+			await groupTabs(ids);
+		} catch (err) {
+			console.error("could not group the tabs", err);
+			this.context.showError(refusedText("group the tabs", err));
+		}
 	}
 	minimize = async (e) => {
 		this.stopProp(e);
