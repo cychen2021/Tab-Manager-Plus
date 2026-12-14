@@ -19,6 +19,7 @@ import {batchedTimeout} from "../batchedTimer";
 import {privateIcon} from "../privateIcon";
 import {cssUrl} from "../cssUrl";
 import {groupColor, groupLabel} from "@helpers/tabGroups";
+import {sameTileProps} from "../renderKeys";
 
 export class Tab extends React.Component<ITab, ITabState> {
 	static contextType = ManagerContext;
@@ -52,6 +53,24 @@ export class Tab extends React.Component<ITab, ITabState> {
 
 	update = () => {
 		this.resolveFavIconUrl();
+	}
+
+	// The refresh hands every tile new props with the same content: it renders
+	// only when something it draws changed (../renderKeys.ts). A tile's own
+	// state change (a drag over it, its icon) always renders.
+	shouldComponentUpdate(next : ITab, nextState : ITabState) : boolean {
+		const state = this.state;
+		if (nextState !== state && (nextState.favIcon !== state.favIcon || nextState.iconTone !== state.iconTone
+			|| nextState.dragFavIcon !== state.dragFavIcon || nextState.draggingOver !== state.draggingOver
+			|| nextState.entering !== state.entering)) return true;
+		if (!sameTileProps(this.props, next)) return true;
+		// the freshness bars and their "active 3 minutes ago" move with the clock, not the props
+		return this.props.layout === LAYOUT.list && this.freshKey(next) !== this.shownFresh;
+	}
+	private shownFresh = "";
+	private freshKey(props : ITab) : string {
+		const fresh = tabFreshness(props.tab.lastAccessed);
+		return fresh ? fresh.level + fresh.label : "";
 	}
 
 	componentDidUpdate(prevProps, prevState) {
@@ -107,6 +126,7 @@ export class Tab extends React.Component<ITab, ITabState> {
 			// so crispEdges can snap the bars to whole device pixels: html boxes
 			// get antialiased edges at 110% / 125% scale and the gaps look uneven
 			const fresh = tabFreshness(this.props.tab.lastAccessed);
+			this.shownFresh = fresh ? fresh.level + fresh.label : "";
 			if (fresh) {
 				children.push(
 					<svg
